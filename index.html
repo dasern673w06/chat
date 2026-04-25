@@ -1,75 +1,120 @@
-<!DOCTYPE html>
-<html>
+v<!DOCTYPE html>
+<html lang="ja">
 <head>
+  <meta charset="UTF-8">
+  <title>オリジナルチャット</title>
   <style>
-    body { font-family: sans-serif; background: #eef2f3; padding: 20px; }
-    .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 10px; }
-    .controls { margin-bottom: 20px; padding: 10px; border: 1px solid #ddd; }
-    #chat-box { height: 300px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; }
-    .entry { border-bottom: 1px solid #eee; margin-bottom: 5px; }
-    input, select, textarea { width: 100%; margin-bottom: 10px; padding: 8px; box-sizing: border-box; }
-    button { background: #007bff; color: white; border: none; padding: 10px; width: 100%; cursor: pointer; }
+    /* お好みのデザインに変更してください */
+    body { font-family: sans-serif; background: #fafafa; padding: 20px; }
+    .chat-container { max-width: 500px; background: white; padding: 20px; border-radius: 8px; border: 1px solid #ddd; }
+    #chat-box { height: 300px; overflow-y: auto; background: #f9f9f9; padding: 10px; margin: 10px 0; border: 1px solid #eee; }
+    .message { border-bottom: 1px dotted #ccc; padding: 8px 0; }
+    .message-meta { font-size: 0.8em; color: #666; margin-bottom: 4px; }
+    input, select, textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px; }
+    button { width: 100%; padding: 10px; background: #333; color: white; border: none; cursor: pointer; }
+    button:disabled { background: #ccc; }
   </style>
 </head>
 <body>
-<div class="container">
-  <h3>🏠 マルチ・チャットルーム</h3>
+
+<div class="chat-container">
+  <h3>マイサイトのチャット</h3>
   
-  <div class="controls">
-    <label>ルームを選択:</label>
-    <select id="room-select" onchange="loadComments()"></select>
-    <input type="text" id="new-room-name" placeholder="新しいルーム名">
-    <button onclick="addRoom()" style="background:#28a745;">新しいタブを作成</button>
-  </div>
-
-  <div id="chat-box"></div>
-
-  <input type="text" id="user-name" placeholder="名前">
-  <textarea id="message" placeholder="メッセージ..."></textarea>
-  <button onclick="sendMessage()">送信</button>
+  <select id="room-select" onchange="loadComments()"></select>
+  
+  <div id="chat-box">読み込み中...</div>
+  
+  <input type="text" id="user-name" placeholder="お名前">
+  <textarea id="message-text" placeholder="メッセージを入力..."></textarea>
+  <button id="send-btn" onclick="sendMessage()">送信する</button>
 </div>
 
 <script>
-  window.onload = () => {
-    google.script.run.withSuccessHandler(updateRoomList).getRoomList();
+  // ★ここにGASで発行したウェブアプリのURLを貼り付けます★
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbwCZkbDwqjcrBEz3s_GBOAhcOSnpVzU3uJ_rUlB1OyWkgwQMBNWQEeCwZr1J2k3PzDF/exec";
+
+  // GASのAPIを叩く共通関数
+  async function fetchAPI(params) {
+    const url = new URL(GAS_URL);
+    Object.keys(params).forEach(key => url.searchParams.append(key, params[key]));
+    
+    try {
+      const response = await fetch(url);
+      return await response.json();
+    } catch (error) {
+      console.error("APIエラー:", error);
+      alert("通信エラーが発生しました");
+      return null;
+    }
+  }
+
+  // 1. 起動時にルーム一覧を取得
+  window.onload = async () => {
+    const rooms = await fetchAPI({ action: 'getRooms' });
+    if (rooms) {
+      const select = document.getElementById('room-select');
+      select.innerHTML = rooms.map(room => `<option value="${room}">${room}</option>`).join('');
+      loadComments();
+    }
   };
 
-  function updateRoomList(list) {
-    const select = document.getElementById('room-select');
-    select.innerHTML = list.map(name => `<option value="${name}">${name}</option>`).join('');
-    loadComments();
-  }
-
-  function addRoom() {
-    const name = document.getElementById('new-room-name').value;
-    if(!name) return;
-    google.script.run.withSuccessHandler(updateRoomList).createNewRoom(name);
-    document.getElementById('new-room-name').value = "";
-  }
-
-  function loadComments() {
-    const room = document.getElementById('room-select').value;
-    if(!room) return;
-    google.script.run.withSuccessHandler(render).getComments(room);
-  }
-
-  function sendMessage() {
-    const room = document.getElementById('room-select').value;
-    const name = document.getElementById('user-name').value || "匿名";
-    const msg = document.getElementById('message').value;
-    if(!msg) return;
-    google.script.run.withSuccessHandler(render).postComment(room, name, msg);
-    document.getElementById('message').value = "";
-  }
-
-  function render(data) {
+  // 2. コメントを読み込む
+  async function loadComments() {
+    const roomName = document.getElementById('room-select').value;
     const box = document.getElementById('chat-box');
-    box.innerHTML = data.map(r => `
-      <div class="entry">
-        <strong>${r[0]}</strong> <small>${new Date(r[2]).toLocaleString()}</small><br>${r[1]}
-      </div>
-    `).join('');
+    box.innerHTML = "読み込み中...";
+    
+    const comments = await fetchAPI({ action: 'getComments', roomName: roomName });
+    renderComments(comments);
+  }
+
+  // 3. メッセージを送信する
+  async function sendMessage() {
+    const roomName = document.getElementById('room-select').value;
+    const name = document.getElementById('user-name').value || "名無し";
+    const comment = document.getElementById('message-text').value;
+    const btn = document.getElementById('send-btn');
+    
+    if (!comment) return alert("メッセージを入力してください");
+
+    // ボタンを連打できないようにする
+    btn.disabled = true;
+    btn.innerText = "送信中...";
+
+    const updatedComments = await fetchAPI({
+      action: 'postComment',
+      roomName: roomName,
+      name: name,
+      comment: comment
+    });
+
+    if (updatedComments) {
+      document.getElementById('message-text').value = ""; // 入力欄をクリア
+      renderComments(updatedComments);
+    }
+    
+    btn.disabled = false;
+    btn.innerText = "送信する";
+  }
+
+  // 画面に描画する処理
+  function renderComments(data) {
+    const box = document.getElementById('chat-box');
+    if (!data || data.length === 0) {
+      box.innerHTML = "まだメッセージがありません。";
+      return;
+    }
+    box.innerHTML = data.map(row => {
+      const dateStr = new Date(row[2]).toLocaleString('ja-JP');
+      return `
+        <div class="message">
+          <div class="message-meta"><strong>${row[0]}</strong> - ${dateStr}</div>
+          <div>${row[1]}</div>
+        </div>
+      `;
+    }).join('');
   }
 </script>
+
 </body>
 </html>
